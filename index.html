@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#e8e5e1">
+  <meta name="description" content="Pocket Reader —— 本地优先的离线阅读器，支持 EPUB/TXT、自定义书源规则与 OPDS。">
+  <title>Pocket Reader · 离线阅读器</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="src/styles/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#shelf"><span class="logo">◫</span> POCKET READER</a>
+    <nav>
+      <button data-view="shelf" class="nav-btn active">书架</button>
+      <button data-view="sources" class="nav-btn">书源</button>
+      <button data-view="opds" class="nav-btn">OPDS</button>
+      <button data-view="settings" class="nav-btn">设置</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 书架 -->
+    <section id="shelf" class="view active">
+      <div class="toolbar">
+        <label class="import-btn">＋ 导入书籍
+          <input type="file" id="file-input" accept=".epub,.txt" multiple hidden>
+        </label>
+        <input id="shelf-search" type="search" placeholder="搜索书架…">
+      </div>
+      <div id="book-grid" class="book-grid"></div>
+      <p id="shelf-empty" class="empty">书架是空的。导入 EPUB 或 TXT 开始阅读。</p>
+    </section>
+
+    <!-- 阅读器 -->
+    <section id="reader" class="view reader-view">
+      <div class="reader-bar">
+        <button id="reader-back">← 书架</button>
+        <span id="reader-title"></span>
+        <button id="reader-toc-btn">目录 ☰</button>
+      </div>
+      <div id="reader-content" class="reader-content"></div>
+      <div class="reader-foot">
+        <button id="reader-prev">← 上一章</button>
+        <span id="reader-progress"></span>
+        <button id="reader-next">下一章 →</button>
+      </div>
+      <div class="reader-actions">
+        <button id="btn-bookmark">☆ 书签</button>
+        <button id="btn-style">Aa 排版</button>
+      </div>
+    </section>
+
+    <!-- 目录抽屉 -->
+    <aside id="toc-drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-head"><strong>目录</strong><button id="toc-close">✕</button></div>
+      <div id="toc-list"></div>
+    </aside>
+
+    <!-- 排版设置抽屉 -->
+    <aside id="style-drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-head"><strong>排版</strong><button id="style-close">✕</button></div>
+      <label>字号 <input id="set-font-size" type="range" min="14" max="28" value="18"></label>
+      <label>行距 <input id="set-line-height" type="range" min="1.4" max="2.2" step="0.1" value="1.8"></label>
+      <label>宽度 <input id="set-width" type="range" min="30" max="72" value="42"></label>
+      <label>主题
+        <select id="set-theme">
+          <option value="paper">纸张</option>
+          <option value="sepia">米黄</option>
+          <option value="dark">夜间</option>
+        </select>
+      </label>
+      <label class="switch"><input id="set-paginate" type="checkbox"> 分页模式</label>
+      <div id="bookmark-list"></div>
+    </aside>
+
+    <!-- 书源管理 -->
+    <section id="sources" class="view">
+      <div class="toolbar">
+        <button id="source-add" class="primary">＋ 添加书源规则</button>
+        <span class="hint">规则由你自行添加；本应用不内置、不索引任何来源。</span>
+      </div>
+      <div id="source-list"></div>
+      <div id="source-editor" class="editor" hidden>
+        <h3>书源规则（JSON）</h3>
+        <textarea id="source-json" spellcheck="false" placeholder='{
+  "id": "my-source",
+  "name": "我的规则",
+  "searchUrl": "https://example.org/search?q={key}",
+  "searchList": ".result-item",
+  "searchTitle": "h3 a",
+  "searchLink": "h3 a:attr(href)",
+  "catalogList": ".chapter-list a",
+  "catalogLink": ":attr(href)",
+  "chapterContent": ".article-content"
+}'></textarea>
+        <div class="editor-actions">
+          <button id="source-save" class="primary">保存</button>
+          <button id="source-cancel">取消</button>
+          <button id="source-test">测试规则</button>
+        </div>
+        <p id="source-msg" class="msg"></p>
+        <div id="source-results"></div>
+      </div>
+    </section>
+
+    <!-- OPDS -->
+    <section id="opds" class="view">
+      <div class="toolbar">
+        <input id="opds-url" type="url" placeholder="输入 OPDS 目录地址（如公共图书馆）">
+        <button id="opds-load" class="primary">加载</button>
+      </div>
+      <h3 id="opds-title"></h3>
+      <div id="opds-list"></div>
+      <button id="opds-next" hidden>下一页 →</button>
+    </section>
+
+    <!-- 设置 -->
+    <section id="settings" class="view">
+      <h2>设置</h2>
+      <p class="hint">所有数据仅保存在本机浏览器（IndexedDB），不会上传。卸载浏览器数据会清除书架。</p>
+      <button id="export-data">导出书架数据（JSON）</button>
+      <button id="import-data">导入书架数据</button>
+      <input type="file" id="import-data-file" accept=".json" hidden>
+      <button id="clear-data" class="danger">清空全部数据</button>
+      <hr>
+      <h3>书源规则格式说明</h3>
+      <pre id="source-help"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
