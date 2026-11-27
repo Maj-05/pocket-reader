@@ -1,0 +1,304 @@
+/* Pocket Reader —— 本地优先的离线阅读器。所有数据仅存本机。 */
+import * as db from './core/db.js'
+import { parseEpub } from './core/epub.js'
+import { parseTxt } from './core/txt.js'
+import { validateSource, search, getCatalog, getChapter } from './core/source-engine.js'
+import { parseOpds, fetchOpdsEntry } from './core/opds.js'
+
+const $ = s => document.querySelector(s)
+const $$ = s => [...document.querySelectorAll(s)]
+
+let books = []
+let currentBook = null
+let chapterIndex = 0
+let style = { fontSize: 18, lineHeight: 1.8, width: 42, theme: 'paper', paginate: false }
+
+/* ---------- View navigation ---------- */
+function showView(name) {
+  $$('.view').forEach(v => v.classList.toggle('active', v.id === name))
+  $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name))
+  if (name !== 'reader') $('#reader').classList.remove('active')
+}
+$$('.nav-btn').forEach(b => b.onclick = () => showView(b.dataset.view))
+
+/* ---------- Settings ---------- */
+async function loadStyle() {
+  const s = await db.getSetting('reader-style')
+  if (s) { style = { ...style, ...s.value }; applyStyle() }
+  $('#set-font-size').value = style.fontSize
+  $('#set-line-height').value = style.lineHeight
+  $('#set-width').value = style.width
+  $('#set-theme').value = style.theme
+  $('#set-paginate').checked = style.paginate
+}
+function applyStyle() {
+  const root = document.documentElement
+  root.style.setProperty('--font-size', style.fontSize + 'px')
+  root.style.setProperty('--line-height', style.lineHeight)
+  root.style.setProperty('--reader-width', style.width + 'em')
+  $('#reader-content').dataset.theme = style.theme
+  $('#reader-content').classList.toggle('paginate', style.paginate)
+  document.body.dataset.readerTheme = style.theme
+}
+for (const [id, key, parse] of [
+  ['#set-font-size', 'fontSize', Number], ['#set-line-height', 'lineHeight', Number],
+  ['#set-width', 'width', Number], ['#set-theme', 'theme', String]
+]) {
+  $(id).addEventListener('input', async e => {
+    style[key] = parse(e.target.value); applyStyle()
+    await db.putSetting({ id: 'reader-style', value: style })
+  })
+}
+$('#set-paginate').addEventListener('change', async e => {
+  style.paginate = e.target.checked; applyStyle()
+  await db.putSetting({ id: 'reader-style', value: style })
+})
+
+/* ---------- Shelf ---------- */
+async function refreshShelf() {
+  books = await db.allBooks()
+  const q = $('#shelf-search').value.trim().toLowerCase()
+  const list = books.filter(b => !q || b.title.toLowerCase().includes(q))
+  $('#shelf-empty').style.display = list.length ? 'none' : 'block'
+  $('#book-grid').innerHTML = list.map(b => `
+    <article class="book" data-id="${b.id}">
+      <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : '📖'}</div>
+      <div class="meta"><strong>${escapeHtml(b.title)}</strong><small>${escapeHtml(b.author || b.format || '')}</small></div>
+      <div class="progress" style="width:${b.progress || 0}%"></div>
+      <button class="del" data-del="${b.id}" title="删除">✕</button>
+    </article>`).join('')
+  $$('.book').forEach(el => el.onclick = e => {
+    if (e.target.dataset.del) return
+    openBook(el.dataset.id)
+  })
+  $$('[data-del]').forEach(el => el.onclick = async e => {
+    e.stopPropagation()
+    if (!confirm('确定删除这本书？')) return
+    await db.deleteBook(el.dataset.del)
+    await refreshShelf()
+  })
+}
+
+$('#shelf-search').addEventListener('input', refreshShelf)
+$('#file-input').addEventListener('change', async e => {
+  const files = [...e.target.files]
+  for (const file of files) {
+    try {
+      const parsed = file.name.toLowerCase().endsWith('.epub') ? await parseEpub(file) : await parseTxt(file)
+      const book = {
+        id: 'b-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        title: parsed.title, author: parsed.author || '', cover: parsed.cover || null,
+        format: file.name.split('.').pop().toLowerCase(),
+        chapters: parsed.chapters, chapterIndex: 0, progress: 0, addedAt: Date.now()
+      }
+      await db.putBook(book)
+    } catch (err) { alert(`导入「${file.name}」失败：${err.message}`) }
+  }
+  e.target.value = ''
+  await refreshShelf()
+})
+
+/* ---------- Reader ---------- */
+function openBook(id) {
+  const b = books.find(x => x.id === id)
+  if (!b) return
+  currentBook = b
+  chapterIndex = b.chapterIndex || 0
+  $('#reader').classList.add('active')
+  showView('reader')
+  $('#reader').classList.add('active')
+  renderChapter()
+}
+
+function renderChapter() {
+  if (!currentBook) return
+  const ch = currentBook.chapters[chapterIndex]
+  if (!ch) return
+  const el = $('#reader-content')
+  if (ch.html) el.innerHTML = ch.html
+  else el.innerHTML = (ch.text || '').split(/\n\s*\n/).map(p => `<p>${escapeHtml(p)}</p>`).join('')
+  $('#reader-title').textContent = currentBook.title + ' · ' + ch.title
+  const pct = Math.round((chapterIndex + 1) / currentBook.chapters.length * 100)
+  $('#reader-progress').textContent = `${chapterIndex + 1}/${currentBook.chapters.length} · ${pct}%`
+  currentBook.progress = pct
+  currentBook.chapterIndex = chapterIndex
+  db.putBook(currentBook)
+  $$('.toc-item').forEach((x, i) => x.classList.toggle('active', i === chapterIndex))
+  el.scrollTop = 0
+}
+
+async function gotoChapter(i) {
+  if (!currentBook) return
+  chapterIndex = Math.max(0, Math.min(currentBook.chapters.length - 1, i))
+  renderChapter()
+}
+$('#reader-prev').onclick = () => gotoChapter(chapterIndex - 1)
+$('#reader-next').onclick = () => gotoChapter(chapterIndex + 1)
+$('#reader-back').onclick = () => { $('#reader').classList.remove('active'); showView('shelf') }
+
+/* ---------- TOC drawer ---------- */
+function openDrawer(sel) { $(sel).classList.add('open'); $(sel).setAttribute('aria-hidden', 'false') }
+function closeDrawer(sel) { $(sel).classList.remove('open'); $(sel).setAttribute('aria-hidden', 'true') }
+$('#reader-toc-btn').onclick = () => {
+  $('#toc-list').innerHTML = currentBook.chapters.map((c, i) =>
+    `<button class="toc-item${i === chapterIndex ? ' active' : ''}" data-i="${i}">${escapeHtml(c.title)}</button>`).join('')
+  $$('.toc-item').forEach(b => b.onclick = () => { gotoChapter(+b.dataset.i); closeDrawer('#toc-drawer') })
+  openDrawer('#toc-drawer')
+}
+$('#toc-close').onclick = () => closeDrawer('#toc-drawer')
+
+/* ---------- Bookmarks & style drawer ---------- */
+$('#btn-style').onclick = async () => {
+  const bms = await db.bookmarksOf(currentBook.id)
+  $('#bookmark-list').innerHTML = '<h4>书签</h4>' + (bms.length
+    ? bms.map(bm => `<div class="bookmark-item"><span>${escapeHtml(bm.label)}</span><button data-bm="${bm.id}">跳转</button></div>`).join('')
+    : '<p class="hint">还没有书签</p>')
+  $$('[data-bm]').forEach(el => el.onclick = async () => {
+    const bm = bms.find(x => x.id === el.dataset.bm)
+    if (bm) { gotoChapter(bm.chapterIndex); closeDrawer('#style-drawer') }
+  })
+  openDrawer('#style-drawer')
+}
+$('#style-close').onclick = () => closeDrawer('#style-drawer')
+$('#btn-bookmark').onclick = async () => {
+  if (!currentBook) return
+  const ch = currentBook.chapters[chapterIndex]
+  await db.putBookmark({ id: 'm-' + Date.now(), bookId: currentBook.id, chapterIndex, label: ch.title })
+  $('#btn-bookmark').textContent = '★ 已收藏'
+  setTimeout(() => $('#btn-bookmark').textContent = '☆ 书签', 1200)
+}
+
+/* ---------- Sources ---------- */
+async function refreshSources() {
+  const list = await db.allSources()
+  $('#source-list').innerHTML = list.length
+    ? list.map(s => `<div class="source-card"><strong>${escapeHtml(s.name)}</strong><small>${s.id}</small>
+        <div class="row"><button data-edit="${s.id}">编辑</button><button data-remove="${s.id}">删除</button></div></div>`).join('')
+    : '<p class="hint">还没有书源规则。规则由你自行添加，本应用不内置任何来源。</p>'
+  $$('[data-edit]').forEach(el => el.onclick = async () => {
+    const s = await db.getSource(el.dataset.edit)
+    $('#source-json').value = JSON.stringify(s, null, 2)
+    $('#source-editor').hidden = false
+  })
+  $$('[data-remove]').forEach(el => el.onclick = async () => {
+    if (!confirm('删除这条规则？')) return
+    await db.deleteSource(el.dataset.remove); refreshSources()
+  })
+}
+$('#source-add').onclick = () => {
+  $('#source-json').value = ''; $('#source-msg').textContent = ''
+  $('#source-results').innerHTML = ''; $('#source-editor').hidden = false
+}
+$('#source-cancel').onclick = () => { $('#source-editor').hidden = true }
+$('#source-save').onclick = async () => {
+  try {
+    const s = JSON.parse($('#source-json').value)
+    const v = validateSource(s)
+    if (!v.ok) { $('#source-msg').textContent = '校验失败：' + v.errors.join('；'); return }
+    await db.putSource(s)
+    $('#source-msg').textContent = '已保存'
+    refreshSources()
+  } catch (err) { $('#source-msg').textContent = 'JSON 解析失败：' + err.message }
+}
+$('#source-test').onclick = async () => {
+  try {
+    const s = JSON.parse($('#source-json').value)
+    const key = prompt('输入测试关键词：')
+    if (!key) return
+    $('#source-msg').textContent = '搜索中…'
+    const results = await search(s, key)
+    $('#source-results').innerHTML = results.length
+      ? results.map(r => `<div class="source-card"><strong>${escapeHtml(r.title)}</strong><small>${escapeHtml(r.url)}</small></div>`).join('')
+      : '<p class="hint">没有结果（或规则/网络有问题）</p>'
+    $('#source-msg').textContent = `找到 ${results.length} 条结果`
+  } catch (err) { $('#source-msg').textContent = '测试失败：' + err.message }
+}
+
+/* ---------- OPDS ---------- */
+let opdsNext = null
+async function loadOpds(url) {
+  $('#opds-title').textContent = '加载中…'
+  try {
+    const data = await parseOpds(url)
+    $('#opds-title').textContent = data.title || 'OPDS 目录'
+    $('#opds-list').innerHTML = data.entries.map((e, i) => `
+      <div class="opds-entry" data-i="${i}"><strong>${escapeHtml(e.title)}</strong>
+      <p>${escapeHtml(e.author || '')} ${escapeHtml((e.summary || '').slice(0, 120))}</p>
+      ${e.links.acquisition ? '<button data-get="' + i + '">下载 EPUB</button>' : ''}</div>`).join('')
+    $$('[data-get]').forEach(el => el.onclick = async () => {
+      const blob = await fetchOpdsEntry(data.entries[+el.dataset.get])
+      if (!blob) return
+      const parsed = await parseEpub(blob)
+      const book = { id: 'b-' + Date.now(), title: parsed.title, author: parsed.author || '',
+        cover: parsed.cover || null, format: 'epub', chapters: parsed.chapters,
+        chapterIndex: 0, progress: 0, addedAt: Date.now() }
+      await db.putBook(book); alert('已加入书架'); refreshShelf()
+    })
+    opdsNext = data.next
+    $('#opds-next').hidden = !opdsNext
+  } catch (err) { $('#opds-title').textContent = '加载失败：' + err.message }
+}
+$('#opds-load').onclick = () => {
+  const url = $('#opds-url').value.trim()
+  if (url) loadOpds(url)
+}
+$('#opds-next').onclick = () => opdsNext && loadOpds(opdsNext)
+
+/* ---------- Data management ---------- */
+$('#export-data').onclick = async () => {
+  const data = { books: await db.allBooks(), sources: await db.allSources(), exportAt: Date.now() }
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = 'pocket-reader-backup.json'; a.click()
+  URL.revokeObjectURL(a.href)
+}
+$('#import-data').onclick = () => $('#import-data-file').click()
+$('#import-data-file').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return
+  try {
+    const data = JSON.parse(await file.text())
+    for (const b of data.books || []) await db.putBook(b)
+    for (const s of data.sources || []) await db.putSource(s)
+    alert('导入完成'); refreshShelf(); refreshSources()
+  } catch (err) { alert('导入失败：' + err.message) }
+  e.target.value = ''
+})
+$('#clear-data').onclick = async () => {
+  if (!confirm('确定清空全部数据？此操作不可撤销。')) return
+  const req = indexedDB.deleteDatabase('pocket-reader')
+  req.onsuccess = () => location.reload()
+}
+
+function escapeHtml(s = '') {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]))
+}
+
+/* ---------- Init ---------- */
+$('#source-help').textContent = `书源规则字段（均为顶层）：
+{
+  "id": "唯一标识",
+  "name": "显示名称",
+  "searchUrl": "搜索地址模板，必须含 {key}",
+  "searchList": "搜索结果列表项的 CSS 选择器",
+  "searchTitle": "标题选择器",
+  "searchLink": "链接选择器，如 a:attr(href)",
+  "searchCover": "封面选择器（可选）",
+  "catalogList": "目录章节列表项选择器",
+  "catalogLink": "章节链接选择器，如 :attr(href)",
+  "catalogTitle": "章节标题选择器（可选）",
+  "chapterContent": "正文 CSS 选择器",
+  "chapterTitle": "章节标题选择器（可选）"
+}
+选择器语法：
+  css            -> 取第一个匹配元素的文本
+  css:attr(name) -> 取属性（href/src 等 URL 自动补全）
+  css|regex:xxx  -> 正则后处理（有捕获组取第一个）
+规则完全由用户自行填写；本应用不内置、不索引、不推荐任何来源。`
+
+await loadStyle()
+await refreshShelf()
+await refreshSources()
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {})
+}
