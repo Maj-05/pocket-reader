@@ -34,3 +34,12 @@ test('书源规则语法：css / :attr() / |regex: 可正确拆分', () => {
   assert.deepEqual(parse('span.title|regex:第(\\d+)章'), { css: 'span.title', attr: null, regex: '第(\\d+)章' })
   assert.deepEqual(parse('img:attr(src)|regex:\\d+'), { css: 'img', attr: 'src', regex: '\\d+' })
 })
+
+test('无标题 TXT 分段不会把生僻字和 emoji 拆成孤立代理项', async () => {
+  const source = readFileSync(new URL('../src/core/txt.js', import.meta.url))
+  const { parseTxt } = await import('data:text/javascript;base64,' + source.toString('base64'))
+  const text = '甲'.repeat(2999) + '𠮷' + '乙'.repeat(2997) + '🌙' + '尾'
+  const { chapters } = await parseTxt(new Blob([text]))
+  assert.deepEqual(chapters.map(c => c.text), ['甲'.repeat(2999), '𠮷' + '乙'.repeat(2997), '🌙尾'])
+  assert.equal(chapters.map(c => c.text).join(''), text)
+})

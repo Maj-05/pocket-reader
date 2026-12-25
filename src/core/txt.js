@@ -61,8 +61,12 @@ export async function parseTxt(file) {
       add(headings[i].title, lines.slice(start, end).join('\n').trim())
     }
   } else {
-    for (let i = 0; i < normalized.length; i += PARAGRAPH_SIZE) {
-      add('第 ' + (chapters.length + 1) + ' 段', normalized.slice(i, i + PARAGRAPH_SIZE))
+    for (let i = 0; i < normalized.length;) {
+      let end = Math.min(i + PARAGRAPH_SIZE, normalized.length)
+      // 如果下一段会以低代理项开头，将整个字符留到下一段。
+      if (/[\uDC00-\uDFFF]/.test(normalized.charAt(end))) end--
+      add('第 ' + (chapters.length + 1) + ' 段', normalized.slice(i, end))
+      i = end
     }
     if (!chapters.length) add('第 1 段', '')
   }
