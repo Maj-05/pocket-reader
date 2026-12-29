@@ -1,10 +1,10 @@
 /* Pocket Reader service worker —— 缓存应用外壳，实现离线可用。 */
-const CACHE = 'pocket-reader-v2'
+const CACHE = 'pocket-reader-v3'
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './src/app.js', './src/styles/app.css',
-  './src/core/db.js', './src/core/epub.js', './src/core/txt.js',
+  './src/core/backup.js', './src/core/db.js', './src/core/epub.js', './src/core/txt.js',
   './src/core/source-engine.js', './src/core/opds.js'
 ]
 

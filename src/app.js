@@ -1,4 +1,5 @@
 /* Pocket Reader —— 本地优先的离线阅读器。所有数据仅存本机。 */
+import { validateBackup } from './core/backup.js'
 import * as db from './core/db.js'
 import { parseEpub } from './core/epub.js'
 import { parseTxt } from './core/txt.js'
@@ -61,11 +62,11 @@ async function refreshShelf() {
   const list = books.filter(b => !q || b.title.toLowerCase().includes(q))
   $('#shelf-empty').style.display = list.length ? 'none' : 'block'
   $('#book-grid').innerHTML = list.map(b => `
-    <article class="book" data-id="${b.id}">
-      <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : '📖'}</div>
+    <article class="book" data-id="${escapeHtml(b.id)}">
+      <div class="cover">${b.cover ? `<img src="${escapeHtml(b.cover)}" alt="">` : '📖'}</div>
       <div class="meta"><strong>${escapeHtml(b.title)}</strong><small>${escapeHtml(b.author || b.format || '')}</small></div>
       <div class="progress" style="width:${b.progress || 0}%"></div>
-      <button class="del" data-del="${b.id}" title="删除">✕</button>
+      <button class="del" data-del="${escapeHtml(b.id)}" title="删除">✕</button>
     </article>`).join('')
   $$('.book').forEach(el => el.onclick = e => {
     if (e.target.dataset.del) return
@@ -151,7 +152,7 @@ $('#toc-close').onclick = () => closeDrawer('#toc-drawer')
 $('#btn-style').onclick = async () => {
   const bms = await db.bookmarksOf(currentBook.id)
   $('#bookmark-list').innerHTML = '<h4>书签</h4>' + (bms.length
-    ? bms.map(bm => `<div class="bookmark-item"><span>${escapeHtml(bm.label)}</span><button data-bm="${bm.id}">跳转</button></div>`).join('')
+    ? bms.map(bm => `<div class="bookmark-item"><span>${escapeHtml(bm.label)}</span><button data-bm="${escapeHtml(bm.id)}">跳转</button></div>`).join('')
     : '<p class="hint">还没有书签</p>')
   $$('[data-bm]').forEach(el => el.onclick = async () => {
     const bm = bms.find(x => x.id === el.dataset.bm)
@@ -172,8 +173,8 @@ $('#btn-bookmark').onclick = async () => {
 async function refreshSources() {
   const list = await db.allSources()
   $('#source-list').innerHTML = list.length
-    ? list.map(s => `<div class="source-card"><strong>${escapeHtml(s.name)}</strong><small>${s.id}</small>
-        <div class="row"><button data-edit="${s.id}">编辑</button><button data-remove="${s.id}">删除</button></div></div>`).join('')
+    ? list.map(s => `<div class="source-card"><strong>${escapeHtml(s.name)}</strong><small>${escapeHtml(s.id)}</small>
+        <div class="row"><button data-edit="${escapeHtml(s.id)}">编辑</button><button data-remove="${escapeHtml(s.id)}">删除</button></div></div>`).join('')
     : '<p class="hint">还没有书源规则。规则由你自行添加，本应用不内置任何来源。</p>'
   $$('[data-edit]').forEach(el => el.onclick = async () => {
     const s = await db.getSource(el.dataset.edit)
@@ -246,7 +247,9 @@ $('#opds-next').onclick = () => opdsNext && loadOpds(opdsNext)
 
 /* ---------- Data management ---------- */
 $('#export-data').onclick = async () => {
-  const data = { books: await db.allBooks(), sources: await db.allSources(), exportAt: Date.now() }
+  let data
+  try { data = await db.exportBackup() }
+  catch { alert('导出失败，请重试'); return }
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob); a.download = 'pocket-reader-backup.json'; a.click()
@@ -256,12 +259,17 @@ $('#import-data').onclick = () => $('#import-data-file').click()
 $('#import-data-file').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return
   try {
-    const data = JSON.parse(await file.text())
-    for (const b of data.books || []) await db.putBook(b)
-    for (const s of data.sources || []) await db.putSource(s)
-    alert('导入完成'); refreshShelf(); refreshSources()
-  } catch (err) { alert('导入失败：' + err.message) }
-  e.target.value = ''
+    const data = validateBackup(JSON.parse(await file.text()))
+    const skipped = await db.mergeBackup(data)
+    alert('导入完成，保留本机数据，跳过 ' + skipped + ' 条冲突记录')
+    refreshShelf()
+    refreshSources()
+  } catch (err) {
+    const reason = err instanceof SyntaxError ? 'JSON 文件损坏' : err.message
+    alert('导入失败，本机数据未更改：' + reason)
+  } finally {
+    e.target.value = ''
+  }
 })
 $('#clear-data').onclick = async () => {
   if (!confirm('确定清空全部数据？此操作不可撤销。')) return
