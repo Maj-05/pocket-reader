@@ -15,7 +15,7 @@ test('activation deletes only obsolete shell caches for this registration', asyn
   }
   const caches = {
     keys: async () => [
-      'another-app', 'pocket-reader-v4', prefix + '4', prefix + '5',
+      'another-app', 'pocket-reader-v4', prefix + '5', prefix + '6',
       prefix + 'other', 'pocket-reader:' + encodeURIComponent(scope + 'nested/') + ':v4'
     ],
     delete: async key => deleted.push(key)
@@ -24,5 +24,5 @@ test('activation deletes only obsolete shell caches for this registration', asyn
   let done
   activate({ waitUntil(promise) { done = promise } })
   await done
-  assert.deepEqual(deleted, [prefix + '4'])
+  assert.deepEqual(deleted, [prefix + '5'])
 })

@@ -1,5 +1,5 @@
 /* Pocket Reader —— 本地优先的离线阅读器。所有数据仅存本机。 */
-import { validateBackup } from './core/backup.js'
+import { validateBackup, localImage, renderChapterBody } from './core/backup.js'
 import * as db from './core/db.js'
 import { parseEpub } from './core/epub.js'
 import { parseTxt } from './core/txt.js'
@@ -63,9 +63,9 @@ async function refreshShelf() {
   $('#shelf-empty').style.display = list.length ? 'none' : 'block'
   $('#book-grid').innerHTML = list.map(b => `
     <article class="book" data-id="${escapeHtml(b.id)}">
-      <div class="cover">${b.cover ? `<img src="${escapeHtml(b.cover)}" alt="">` : '📖'}</div>
+      <div class="cover">${localImage(b.cover) ? `<img src="${escapeHtml(b.cover)}" alt="">` : '📖'}</div>
       <div class="meta"><strong>${escapeHtml(b.title)}</strong><small>${escapeHtml(b.author || b.format || '')}</small></div>
-      <div class="progress" style="width:${b.progress || 0}%"></div>
+      <div class="progress" style="width:${Number.isFinite(b.progress) && b.progress >= 0 && b.progress <= 100 ? b.progress : 0}%"></div>
       <button class="del" data-del="${escapeHtml(b.id)}" title="删除">✕</button>
     </article>`).join('')
   $$('.book').forEach(el => el.onclick = e => {
@@ -103,6 +103,11 @@ $('#file-input').addEventListener('change', async e => {
 function openBook(id) {
   const b = books.find(x => x.id === id)
   if (!b) return
+  if (!Array.isArray(b.chapters) || !Number.isInteger(b.chapterIndex ?? 0) ||
+      !b.chapters[b.chapterIndex ?? 0]) {
+    alert('章节或阅读位置无效，请检查原书或备份')
+    return
+  }
   currentBook = b
   chapterIndex = b.chapterIndex || 0
   $('#reader').classList.add('active')
@@ -116,8 +121,7 @@ function renderChapter() {
   const ch = currentBook.chapters[chapterIndex]
   if (!ch) return
   const el = $('#reader-content')
-  if (ch.html) el.innerHTML = ch.html
-  else el.innerHTML = (ch.text || '').split(/\n\s*\n/).map(p => `<p>${escapeHtml(p)}</p>`).join('')
+  renderChapterBody(el, ch)
   $('#reader-title').textContent = currentBook.title + ' · ' + ch.title
   const pct = Math.round((chapterIndex + 1) / currentBook.chapters.length * 100)
   $('#reader-progress').textContent = `${chapterIndex + 1}/${currentBook.chapters.length} · ${pct}%`
