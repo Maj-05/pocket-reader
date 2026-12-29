@@ -1,5 +1,5 @@
 /* Pocket Reader service worker —— 缓存应用外壳，实现离线可用。 */
-const CACHE = 'pocket-reader-v3'
+const CACHE = 'pocket-reader-v4'
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',

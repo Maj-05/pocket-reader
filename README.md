@@ -78,3 +78,9 @@ pocket-reader/
 ## 许可
 
 MIT
+
+### EPUB 图片与离线备份
+
+从 v0.1.1 起，新导入的 EPUB 会把可解码的本地封面和正文图片保存在书籍记录里。离线重开或迁移 JSON 时无需原文件，含图备份会占用更多空间。旧书架和旧备份仍可读取。若旧图片的临时地址已失效，请重新导入原 EPUB。新导入的副本有独立 ID，原书的书签和进度仍在原记录中。
+
+在本机运行 `python -m http.server 8876 -b 127.0.0.1`，另开终端运行 `python tests/epub_images.py` 和 `python tests/backup_browser.py` 可执行离线回归测试。需要 Python Playwright 和 Chromium。

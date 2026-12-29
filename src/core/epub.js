@@ -321,6 +321,25 @@ async function buildToc(ctx, opfDir, opf) {
 
 /* ------------------------- XHTML -> 可读 HTML ------------------------- */
 
+// Store the bytes in the existing HTML/cover strings so IndexedDB and
+// JSON backups survive the document that opened the EPUB.
+async function readImage(ctx, path) {
+  const type = ctx.imageTypes.get(path) || guessMime(path)
+  if (!type.startsWith('image/')) return null
+  const bytes = await readEntry(ctx, path)
+  if (!bytes?.length) return null
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(new Blob([bytes], { type }))
+  })
+  const image = new Image()
+  image.src = url
+  try { await image.decode() } catch { return null }
+  return url
+}
+
 async function prepareImages(ctx, doc, base) {
   const images = new Map()
   for (const img of els(doc, 'img')) {
@@ -329,9 +348,7 @@ async function prepareImages(ctx, doc, base) {
     const path = resolvePath(base, raw)
     if (!path || images.has(path)) continue
     try {
-      const bytes = await readEntry(ctx, path)
-      if (!bytes) continue
-      images.set(path, URL.createObjectURL(new Blob([bytes], { type: guessMime(path) })))
+      images.set(path, await readImage(ctx, path))
     } catch { /* 单张图片失败不影响章节 */ }
   }
   return images
@@ -420,6 +437,13 @@ export async function parseEpub(file) {
   if (!opfBytes) throw new Error('无法读取 OPF 文件：' + opfPath)
   const opf = parseOpf(decodeText(opfBytes))
   const opfDir = dirname(normalizeName(opfPath))
+  ctx.imageTypes = new Map()
+  for (const item of opf.manifest.values()) {
+    const type = item.mediaType.toLowerCase()
+    if (/^image\/[a-z0-9.+-]+$/.test(type)) {
+      ctx.imageTypes.set(resolvePath(opfDir, item.href), type)
+    }
+  }
   const tocMap = await buildToc(ctx, opfDir, opf)
 
   const chapters = []
@@ -476,12 +500,11 @@ export async function parseEpub(file) {
       }
     }
     if (coverPath) {
-      const bytes = await readEntry(ctx, coverPath)
-      if (bytes) cover = URL.createObjectURL(new Blob([bytes], { type: guessMime(coverPath) }))
+      cover = await readImage(ctx, coverPath)
     }
     if (!cover) {
       for (const chapter of chapters) {
-        const m = (chapter.html || '').match(/<img src="(blob:[^"]+)"/)
+        const m = (chapter.html || '').match(/<img src="(data:image\/[^"]+)"/)
         if (m) { cover = m[1]; break }
       }
     }
