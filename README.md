@@ -84,3 +84,9 @@ MIT
 从 v0.1.1 起，新导入的 EPUB 会把可解码的本地封面和正文图片保存在书籍记录里。离线重开或迁移 JSON 时无需原文件，含图备份会占用更多空间。旧书架和旧备份仍可读取。若旧图片的临时地址已失效，请重新导入原 EPUB。新导入的副本有独立 ID，原书的书签和进度仍在原记录中。
 
 在本机运行 `python -m http.server 8876 -b 127.0.0.1`，另开终端运行 `python tests/epub_images.py` 和 `python tests/backup_browser.py` 可执行离线回归测试。需要 Python Playwright 和 Chromium。
+
+### 离线缓存范围
+
+从 v0.1.2 起，Service Worker 按注册路径分别预缓存应用外壳。书源、OPDS、带查询参数的请求和其他路径的内容不会写入新版应用缓存。旧版共享缓存可能仍被其他路径使用，因此新版会忽略它并保留其内容。此变更不拆分同源 IndexedDB 书架。更新时请联网打开各部署一次，待安装完成后再离线使用。
+
+在含有 v0.1.1 标签的 Git 工作区运行 `python tests/scope_browser.py` 可验证双路径升级和离线重载。脚本会在本机临时端口启动静态服务器。
