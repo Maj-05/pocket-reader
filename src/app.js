@@ -25,7 +25,10 @@ $$('.nav-btn').forEach(b => b.onclick = () => showView(b.dataset.view))
 /* ---------- Settings ---------- */
 async function loadStyle() {
   const s = await db.getSetting('reader-style')
-  if (s) { style = { ...style, ...s.value }; applyStyle() }
+  showStyle(s?.value)
+}
+function showStyle(value) {
+  if (value) { style = { ...style, ...value }; applyStyle() }
   $('#set-font-size').value = style.fontSize
   $('#set-line-height').value = style.lineHeight
   $('#set-width').value = style.width
@@ -289,8 +292,10 @@ $('#import-data-file').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return
   try {
     const data = validateBackup(JSON.parse(await file.text()))
-    const skipped = await db.mergeBackup(data)
-    alert('导入完成，保留本机数据，跳过 ' + skipped + ' 条冲突记录')
+    const { skipped, keptStyle, activeStyle } = await db.mergeBackup(data)
+    if (activeStyle) showStyle(activeStyle)
+    const note = keptStyle ? '，已保留本机阅读偏好' : activeStyle ? '，已恢复阅读偏好' : ''
+    alert('导入完成，跳过 ' + skipped + ' 条书籍、书签或书源冲突记录' + note)
     refreshShelf()
     refreshSources()
   } catch (err) {

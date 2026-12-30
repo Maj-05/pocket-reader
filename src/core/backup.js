@@ -77,6 +77,18 @@ export function renderChapterBody(el, chapter) {
   el.replaceChildren(fragment)
 }
 
+// Match the five reader controls. Never copy other settings into a backup.
+export function pickReaderStyle(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const { fontSize, lineHeight, width, theme, paginate } = value
+  if (!Number.isInteger(fontSize) || fontSize < 14 || fontSize > 28 ||
+      !Number.isFinite(lineHeight) || lineHeight < 1.4 || lineHeight > 2.2 ||
+      !Number.isInteger(lineHeight * 10) ||
+      !Number.isInteger(width) || width < 30 || width > 72 ||
+      !['paper', 'sepia', 'dark'].includes(theme) || typeof paginate !== 'boolean') return
+  return { fontSize, lineHeight, width, theme, paginate }
+}
+
 export function validateBackup(data) {
   if (!data || typeof data !== 'object' || ('version' in data && data.version !== 1)) {
     throw new Error('不支持的备份格式或版本')
@@ -103,5 +115,9 @@ export function validateBackup(data) {
       throw new Error('书签对应的书籍或章节无效')
     }
   }
-  return { books: data.books, sources: data.sources, bookmarks }
+  const readerStyle = pickReaderStyle(data.readerStyle)
+  if ('readerStyle' in data && (!readerStyle || Object.keys(data.readerStyle).length !== Object.keys(readerStyle).length)) {
+    throw new Error('阅读偏好无效，请检查字号、行距、宽度、主题和分页设置')
+  }
+  return { books: data.books, sources: data.sources, bookmarks, readerStyle }
 }
