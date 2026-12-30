@@ -3,6 +3,8 @@
  * 所有数据只存在用户本机浏览器，不上传任何内容。
  */
 
+import { pickReaderStyle } from './backup.js'
+
 const DB_NAME = 'pocket-reader'
 const DB_VER = 1
 const STORES = ['books', 'sources', 'bookmarks', 'settings']
@@ -115,8 +117,13 @@ const backupStores = ['books', 'sources', 'bookmarks']
 export async function exportBackup() {
   const db = await openDB()
   return new Promise((resolve, reject) => {
-    const t = db.transaction(backupStores)
+    const t = db.transaction([...backupStores, 'settings'])
     const data = { version: 1, exportAt: Date.now() }
+    const style = t.objectStore('settings').get('reader-style')
+    style.onsuccess = () => {
+      const value = pickReaderStyle(style.result?.value)
+      if (value) data.readerStyle = value
+    }
     for (const name of backupStores) {
       const request = t.objectStore(name).getAll()
       request.onsuccess = () => { data[name] = request.result }
@@ -132,12 +139,15 @@ export async function exportBackup() {
 }
 
 // Check and insert in the same transaction, including across concurrent tabs.
-export async function mergeBackup({ books, sources, bookmarks }) {
+export async function mergeBackup({ books, sources, bookmarks, readerStyle }) {
   const db = await openDB()
   return new Promise((resolve, reject) => {
-    const t = db.transaction(backupStores, 'readwrite')
+    const stores = readerStyle ? [...backupStores, 'settings'] : backupStores
+    const t = db.transaction(stores, 'readwrite')
     let skipped = 0
-    t.oncomplete = () => resolve(skipped)
+    let keptStyle = false
+    let activeStyle = readerStyle
+    t.oncomplete = () => resolve({ skipped, keptStyle, activeStyle })
     t.onabort = () => reject(new Error('写入中止，请检查设备可用空间'))
     const conflicts = new Set()
     function insert(name, item) {
@@ -158,6 +168,18 @@ export async function mergeBackup({ books, sources, bookmarks }) {
       // Queue bookmark checks after all book checks so a collision cannot
       // attach bookmarks to a different local book with the same ID.
       for (const mark of bookmarks) insert('bookmarks', mark)
+      if (readerStyle) {
+        const settings = t.objectStore('settings')
+        const check = settings.get('reader-style')
+        check.onsuccess = () => {
+          if (check.result) {
+            keptStyle = true
+            activeStyle = pickReaderStyle(check.result.value)
+          } else {
+            settings.add({ id: 'reader-style', value: readerStyle })
+          }
+        }
+      }
     } catch (err) {
       t.abort()
       reject(err)
