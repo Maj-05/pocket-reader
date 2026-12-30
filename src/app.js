@@ -1,5 +1,6 @@
 /* Pocket Reader —— 本地优先的离线阅读器。所有数据仅存本机。 */
 import { validateBackup, localImage, renderChapterBody } from './core/backup.js'
+import { findChapters, resultLimit } from './core/book-search.js'
 import * as db from './core/db.js'
 import { parseEpub } from './core/epub.js'
 import { parseTxt } from './core/txt.js'
@@ -16,6 +17,7 @@ let style = { fontSize: 18, lineHeight: 1.8, width: 42, theme: 'paper', paginate
 
 /* ---------- View navigation ---------- */
 function showView(name) {
+  if (panel.open) closeSearch()
   $$('.view').forEach(v => v.classList.toggle('active', v.id === name))
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name))
   if (name !== 'reader') $('#reader').classList.remove('active')
@@ -81,6 +83,7 @@ async function refreshShelf() {
     if (!book || !confirm('确定删除这本书及其全部书签？')) return
     try {
       if (!await db.deleteBook(book)) alert('此书已删除或已更换，正在刷新书架。')
+      else deletions?.postMessage(book.id)
     } catch {
       alert('删除失败，书籍和书签均未删除。请重试。')
       return
@@ -155,6 +158,7 @@ function renderChapter() {
   currentBook.chapterIndex = chapterIndex
   saveReaderChange(currentBook, db.saveProgress(currentBook, chapterIndex, pct), '阅读进度')
   $$('.toc-item').forEach((x, i) => x.classList.toggle('active', i === chapterIndex))
+  el.scrollLeft = 0
   el.scrollTop = 0
 }
 
@@ -166,6 +170,75 @@ async function gotoChapter(i) {
 $('#reader-prev').onclick = () => gotoChapter(chapterIndex - 1)
 $('#reader-next').onclick = () => gotoChapter(chapterIndex + 1)
 $('#reader-back').onclick = () => { $('#reader').classList.remove('active'); showView('shelf') }
+
+/* ---------- Current book only ---------- */
+const panel = $('#book-search')
+const query = $('#book-query')
+const results = $('#book-hits')
+const status = $('#book-status')
+let pendingSearch
+const deletions = 'BroadcastChannel' in window ? new BroadcastChannel('pocket-reader:deleted') : null
+if (deletions) deletions.onmessage = ({ data }) => {
+  if (currentBook?.id === data && panel.open) {
+    currentBook = null
+    showView('shelf')
+    refreshShelf()
+  }
+}
+
+function clearSearch() {
+  pendingSearch?.abort()
+  query.value = ''
+  results.replaceChildren()
+  status.textContent = '输入关键词搜索本书正文'
+}
+function closeSearch() {
+  clearSearch()
+  panel.close()
+}
+$('#reader-find').onclick = () => {
+  if (!currentBook) return
+  clearSearch()
+  panel.showModal()
+  query.focus()
+}
+$('#book-close').onclick = closeSearch
+panel.oncancel = clearSearch
+window.addEventListener("pagehide", closeSearch)
+$('#book-clear').onclick = () => { clearSearch(); query.focus() }
+query.oninput = () => {
+  pendingSearch?.abort()
+  results.replaceChildren()
+  status.textContent = '输入关键词搜索本书正文'
+}
+$('#book-form').onsubmit = async e => {
+  e.preventDefault()
+  const book = currentBook
+  if (!book || !query.value.trim()) return clearSearch()
+  pendingSearch?.abort()
+  pendingSearch = new AbortController()
+  const { signal } = pendingSearch
+  results.replaceChildren()
+  status.textContent = '正在搜索…'
+  const found = await findChapters(book.chapters, query.value, signal)
+  if (signal.aborted || currentBook !== book) return
+  const { hits, truncated } = found
+  status.textContent = truncated ? '仅显示前 ' + resultLimit + ' 个匹配章节'
+    : hits.length ? '找到 ' + hits.length + ' 个匹配章节' : '本书正文中没有匹配内容'
+  for (const hit of hits) {
+    const button = document.createElement('button')
+    const title = document.createElement('strong')
+    title.textContent = hit.title || '章节 ' + (hit.index + 1)
+    button.append(title, hit.snippet)
+    button.onclick = () => {
+      closeSearch()
+      if (book !== currentBook) return
+      gotoChapter(hit.index)
+      $('#reader').scrollIntoView()
+    }
+    results.append(button)
+  }
+}
 
 /* ---------- TOC drawer ---------- */
 function openDrawer(sel) { $(sel).classList.add('open'); $(sel).setAttribute('aria-hidden', 'false') }

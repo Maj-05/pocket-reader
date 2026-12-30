@@ -100,3 +100,17 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
   .reader-content{padding:20px 14px 80px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* In-book search */
+#book-search{width:min(94vw,32rem);max-height:80dvh;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+#book-search::backdrop{background:#14161466}
+#book-form{display:flex;gap:6px}
+#book-form button{padding:8px;white-space:nowrap}
+#book-query{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:6px}
+#book-status{font-size:.85rem}
+#book-hits button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;border:0;border-top:1px solid var(--line);border-radius:0;background:none;line-height:1.6;font-size:.9rem}
+#book-hits strong{display:block;color:var(--accent)}
+@media(max-width:480px){
+  .reader-bar{gap:5px;padding:8px}
+  .reader-bar button{padding:9px 7px;white-space:nowrap;font-size:.88rem}
+}

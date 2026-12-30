@@ -122,9 +122,9 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     installed = shells()
     assert len(installed) == 2
     for urls in installed:
-        assert len(urls) == 14 and len({url.split("/")[3] for url in urls}) == 1
+        assert len(urls) == 15 and len({url.split("/")[3] for url in urls}) == 1
         assert all("?" not in url and ".xml" not in url for url in urls)
-    update(a, new.replace("prefix + '8'", "prefix + '9'"))
+    update(a, new.replace("prefix + '9'", "prefix + '10'"))
     assert len(shells()) == 2
     server.shutdown()
     server.server_close()

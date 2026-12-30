@@ -39,6 +39,7 @@
       <div class="reader-bar">
         <button id="reader-back">← 书架</button>
         <span id="reader-title"></span>
+        <button id="reader-find" aria-haspopup="dialog">书内搜索</button>
         <button id="reader-toc-btn">目录 ☰</button>
       </div>
       <div id="reader-content" class="reader-content"></div>
@@ -52,6 +53,17 @@
         <button id="btn-style">Aa 排版</button>
       </div>
     </section>
+
+    <dialog id="book-search" aria-labelledby="book-heading">
+      <div class="drawer-head"><strong id="book-heading">书内搜索</strong><button id="book-close" aria-label="关闭搜索">✕</button></div>
+      <form id="book-form" autocomplete="off">
+        <input id="book-query" type="search" maxlength="100" aria-label="本书正文关键词" placeholder="搜索本书正文" spellcheck="false">
+        <button type="submit">搜索</button>
+        <button type="button" id="book-clear">清除</button>
+      </form>
+      <p id="book-status" role="status"></p>
+      <div id="book-hits"></div>
+    </dialog>
 
     <!-- 目录抽屉 -->
     <aside id="toc-drawer" class="drawer" aria-hidden="true">
