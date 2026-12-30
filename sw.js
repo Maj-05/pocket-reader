@@ -2,12 +2,12 @@
 // Keep outside the old pocket-reader-* namespace: legacy workers purge it.
 const scope = self.registration.scope
 const prefix = 'pocket-reader:' + encodeURIComponent(scope) + ':v'
-const CACHE = prefix + '8'
+const CACHE = prefix + '9'
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './src/app.js', './src/styles/app.css',
-  './src/core/backup.js', './src/core/db.js', './src/core/epub.js', './src/core/txt.js',
+  './src/core/book-search.js', './src/core/backup.js', './src/core/db.js', './src/core/epub.js', './src/core/txt.js',
   './src/core/source-engine.js', './src/core/opds.js'
 ].map(path => new URL(path, scope).href)
 
