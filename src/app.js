@@ -74,8 +74,14 @@ async function refreshShelf() {
   })
   $$('[data-del]').forEach(el => el.onclick = async e => {
     e.stopPropagation()
-    if (!confirm('确定删除这本书？')) return
-    await db.deleteBook(el.dataset.del)
+    const book = books.find(b => b.id === el.dataset.del)
+    if (!book || !confirm('确定删除这本书及其全部书签？')) return
+    try {
+      if (!await db.deleteBook(book)) alert('此书已删除或已更换，正在刷新书架。')
+    } catch {
+      alert('删除失败，书籍和书签均未删除。请重试。')
+      return
+    }
     await refreshShelf()
   })
 }
@@ -116,6 +122,23 @@ function openBook(id) {
   renderChapter()
 }
 
+async function saveReaderChange(book, operation, action) {
+  try {
+    const saved = await operation
+    if (book !== currentBook) return false
+    if (saved) return true
+    currentBook = null
+    closeDrawer('#style-drawer')
+    closeDrawer('#toc-drawer')
+    showView('shelf')
+    alert('此书已在其他标签页删除或更换，未保存' + action + '。')
+    await refreshShelf()
+  } catch {
+    alert(action + '保存失败，请重试。')
+  }
+  return false
+}
+
 function renderChapter() {
   if (!currentBook) return
   const ch = currentBook.chapters[chapterIndex]
@@ -127,7 +150,7 @@ function renderChapter() {
   $('#reader-progress').textContent = `${chapterIndex + 1}/${currentBook.chapters.length} · ${pct}%`
   currentBook.progress = pct
   currentBook.chapterIndex = chapterIndex
-  db.putBook(currentBook)
+  saveReaderChange(currentBook, db.saveProgress(currentBook, chapterIndex, pct), '阅读进度')
   $$('.toc-item').forEach((x, i) => x.classList.toggle('active', i === chapterIndex))
   el.scrollTop = 0
 }
@@ -154,7 +177,10 @@ $('#toc-close').onclick = () => closeDrawer('#toc-drawer')
 
 /* ---------- Bookmarks & style drawer ---------- */
 $('#btn-style').onclick = async () => {
-  const bms = await db.bookmarksOf(currentBook.id)
+  const book = currentBook
+  if (!book) return
+  const bms = await db.bookmarksOf(book.id)
+  if (book !== currentBook) return
   $('#bookmark-list').innerHTML = '<h4>书签</h4>' + (bms.length
     ? bms.map(bm => `<div class="bookmark-item"><span>${escapeHtml(bm.label)}</span><button data-bm="${escapeHtml(bm.id)}">跳转</button></div>`).join('')
     : '<p class="hint">还没有书签</p>')
@@ -167,8 +193,7 @@ $('#btn-style').onclick = async () => {
 $('#style-close').onclick = () => closeDrawer('#style-drawer')
 $('#btn-bookmark').onclick = async () => {
   if (!currentBook) return
-  const ch = currentBook.chapters[chapterIndex]
-  await db.putBookmark({ id: 'm-' + Date.now(), bookId: currentBook.id, chapterIndex, label: ch.title })
+  if (!await saveReaderChange(currentBook, db.addBookmark(currentBook, chapterIndex), '书签')) return
   $('#btn-bookmark').textContent = '★ 已收藏'
   setTimeout(() => $('#btn-bookmark').textContent = '☆ 书签', 1200)
 }
