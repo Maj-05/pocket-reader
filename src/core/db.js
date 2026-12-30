@@ -47,7 +47,44 @@ async function tx(store, mode, fn) {
 export function putBook(book) { return tx('books', 'readwrite', s => s.put(book)) }
 export function getBook(id) { return tx('books', 'readonly', s => s.get(id)) }
 export function allBooks() { return tx('books', 'readonly', s => s.getAll()) }
-export function deleteBook(id) { return tx('books', 'readwrite', s => s.delete(id)) }
+
+// Serialize the existence check with the write, even across tabs. An old
+// reader must never upsert a deleted book or replace a newer record.
+async function changeExisting(book, withMarks, change) {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(withMarks ? ['books', 'bookmarks'] : ['books'], 'readwrite')
+    const books = t.objectStore('books')
+    const read = books.get(book.id)
+    let changed = false
+    t.oncomplete = () => resolve(changed)
+    t.onabort = () => reject(t.error || new Error('写入中止'))
+    read.onsuccess = () => {
+      const stored = read.result
+      if (!stored || stored.addedAt !== book.addedAt) return
+      changed = change(stored, books, withMarks && t.objectStore('bookmarks'))
+    }
+  })
+}
+
+export function deleteBook(book) {
+  return changeExisting(book, true, (stored, books, marks) => {
+    books.delete(stored.id)
+    const keys = marks.index('bookId').getAllKeys(stored.id)
+    keys.onsuccess = () => {
+      for (const key of keys.result) marks.delete(key)
+    }
+    return true
+  })
+}
+
+export function saveProgress(book, chapterIndex, progress) {
+  return changeExisting(book, false, (stored, books) => {
+    if (!stored.chapters[chapterIndex] || stored.chapters.length !== book.chapters.length) return false
+    books.put({ ...stored, chapterIndex, progress })
+    return true
+  })
+}
 
 /* ---------- Sources（用户自定义书源规则） ---------- */
 export function putSource(source) { return tx('sources', 'readwrite', s => s.put(source)) }
@@ -56,7 +93,14 @@ export function allSources() { return tx('sources', 'readonly', s => s.getAll())
 export function deleteSource(id) { return tx('sources', 'readwrite', s => s.delete(id)) }
 
 /* ---------- Bookmarks ---------- */
-export function putBookmark(bm) { return tx('bookmarks', 'readwrite', s => s.put(bm)) }
+export function addBookmark(book, chapterIndex) {
+  return changeExisting(book, true, (stored, books, marks) => {
+    const chapter = stored.chapters[chapterIndex]
+    if (!chapter || stored.chapters.length !== book.chapters.length) return false
+    marks.add({ id: 'm-' + Date.now() + '-' + Math.random().toString(36).slice(2), bookId: stored.id, chapterIndex, label: chapter.title })
+    return true
+  })
+}
 export function bookmarksOf(bookId) {
   return tx('bookmarks', 'readonly', s => s.index('bookId').getAll(bookId))
 }
