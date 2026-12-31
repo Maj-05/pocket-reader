@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { findChapters, resultLimit } from '../src/core/book-search.js'
+import { findChapters, matchRange, resultLimit } from '../src/core/book-search.js'
 
 const find = (texts, query) => findChapters(texts.map(text => ({ text })), query, new AbortController().signal)
 
@@ -24,4 +24,13 @@ test('cancelled searches stop before reading the next chapter', async () => {
   const controller = new AbortController()
   controller.abort()
   assert.equal(await findChapters([{ get text() { throw Error() } }], 'x', controller.signal), undefined)
+})
+
+test('first literal hit maps through whitespace and supplementary characters', async () => {
+  const text = '🌙\n\n   夜色 A+B\t\t[x] <词> 夜色 A+B [x] <词>'
+  const [hit] = (await find([text], '夜色 a+b [X] <词>')).hits
+  const { start, end } = matchRange(text, hit)
+  assert.equal(start, text.indexOf('夜色'))
+  assert.equal(text.slice(start, end), '夜色 A+B\t\t[x] <词>')
+  assert.equal(matchRange('different prefix ' + text, hit), null)
 })

@@ -1,6 +1,6 @@
 /* Pocket Reader —— 本地优先的离线阅读器。所有数据仅存本机。 */
 import { validateBackup, localImage, renderChapterBody } from './core/backup.js'
-import { findChapters, resultLimit } from './core/book-search.js'
+import { findChapters, markHit, resultLimit } from './core/book-search.js'
 import * as db from './core/db.js'
 import { parseEpub } from './core/epub.js'
 import { parseTxt } from './core/txt.js'
@@ -18,6 +18,7 @@ let style = { fontSize: 18, lineHeight: 1.8, width: 42, theme: 'paper', paginate
 /* ---------- View navigation ---------- */
 function showView(name) {
   if (panel.open) closeSearch()
+  clearHit()
   $$('.view').forEach(v => v.classList.toggle('active', v.id === name))
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name))
   if (name !== 'reader') $('#reader').classList.remove('active')
@@ -150,6 +151,7 @@ function renderChapter() {
   const ch = currentBook.chapters[chapterIndex]
   if (!ch) return
   const el = $('#reader-content')
+  clearHit()
   renderChapterBody(el, ch)
   $('#reader-title').textContent = currentBook.title + ' · ' + ch.title
   const pct = Math.round((chapterIndex + 1) / currentBook.chapters.length * 100)
@@ -172,6 +174,14 @@ $('#reader-next').onclick = () => gotoChapter(chapterIndex + 1)
 $('#reader-back').onclick = () => { $('#reader').classList.remove('active'); showView('shelf') }
 
 /* ---------- Current book only ---------- */
+const exitHit = $('#exit-hit')
+function clearHit() {
+  if (exitHit.hidden) return
+  for (const mark of $$('#reader-content mark')) mark.replaceWith(mark.textContent)
+  exitHit.hidden = true
+}
+exitHit.onclick = clearHit
+
 const panel = $('#book-search')
 const query = $('#book-query')
 const results = $('#book-hits')
@@ -179,7 +189,7 @@ const status = $('#book-status')
 let pendingSearch
 const deletions = 'BroadcastChannel' in window ? new BroadcastChannel('pocket-reader:deleted') : null
 if (deletions) deletions.onmessage = ({ data }) => {
-  if (currentBook?.id === data && panel.open) {
+  if (currentBook?.id === data && (panel.open || !exitHit.hidden)) {
     currentBook = null
     showView('shelf')
     refreshShelf()
@@ -204,7 +214,7 @@ $('#reader-find').onclick = () => {
 }
 $('#book-close').onclick = closeSearch
 panel.oncancel = clearSearch
-window.addEventListener("pagehide", closeSearch)
+window.addEventListener('pagehide', () => { closeSearch(); clearHit() })
 $('#book-clear').onclick = () => { clearSearch(); query.focus() }
 query.oninput = () => {
   pendingSearch?.abort()
@@ -234,7 +244,13 @@ $('#book-form').onsubmit = async e => {
       closeSearch()
       if (book !== currentBook) return
       gotoChapter(hit.index)
-      $('#reader').scrollIntoView()
+      const mark = markHit($('#reader-content'), hit)
+      if (mark) {
+        exitHit.hidden = false
+        mark.scrollIntoView({ block: 'center', inline: 'center' })
+      } else {
+        $('#reader').scrollIntoView()
+      }
     }
     results.append(button)
   }
