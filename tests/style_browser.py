@@ -110,6 +110,7 @@ with sync_playwright() as pw:
     assert "已保留本机阅读偏好" in restore(b, dict(data, readerStyle=other))
     assert ui(b) == style and export(b)["readerStyle"] == style
     a.reload()
+    a.wait_for_selector(".book")  # Shelf renders after the asynchronous loadStyle().
     assert ui(a) == style
     assert "导入完成" in restore(a, empty)
     assert export(a)["readerStyle"] == style

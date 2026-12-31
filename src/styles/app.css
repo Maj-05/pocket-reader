@@ -114,3 +114,9 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
   .reader-bar{gap:5px;padding:8px}
   .reader-bar button{padding:9px 7px;white-space:nowrap;font-size:.88rem}
 }
+#reader-content mark{background:#ffe18a;color:#291e0e;border-radius:2px}
+.reader-actions:has(#exit-hit:not([hidden])){opacity:1}
+#exit-hit{background:var(--ink);color:var(--paper)}
+@media(max-width:390px){
+  .reader-actions:has(#exit-hit:not([hidden])) button{padding:10px 7px;font-size:.88rem;white-space:nowrap}
+}
